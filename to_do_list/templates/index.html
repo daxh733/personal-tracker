@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Todo App</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-300">
+    <!-- Daily Tasks Modal -->
+    <div id="daily-tasks-modal" class="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-20 hidden">
+        <div class="bg-slate-800 p-8 rounded-xl shadow-lg w-1/2 max-w-2xl border border-slate-700">
+            <div class="flex justify-between items-center mb-4">
+                <h2 id="modal-title" class="text-2xl font-bold text-slate-100">Tasks for...</h2>
+                <button id="modal-close-btn" class="text-slate-400 hover:text-white text-3xl leading-none">&times;</button>
+            </div>
+            <div id="modal-task-list" class="space-y-3">
+                <!-- Daily tasks will be inserted here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Tooltip -->
+    <div id="tooltip" class="absolute z-10 hidden px-2 py-1 bg-slate-900 text-white text-sm rounded-md shadow-lg border border-slate-700"></div>
+
+    <div class="container mx-auto mt-10 mb-10">
+        <div class="bg-slate-800 p-8 rounded-xl shadow-2xl border border-slate-700">
+            <h1 class="text-3xl font-bold mb-6 text-slate-100 text-center">Task Completion Heatmap</h1>
+            <div class="flex justify-center">
+                <div id="heatmap-container" class="grid grid-cols-6 gap-x-6 gap-y-4">
+                    <!-- Heatmap will be dynamically inserted here -->
+                </div>
+            </div>
+
+            <h1 class="text-3xl font-bold mb-6 mt-10 text-slate-100 text-center">Todo List</h1>
+            
+            <!-- Add Task Form -->
+            <form id="task-form" class="mb-8">
+                <div class="flex flex-col sm:flex-row gap-4">
+                    <input type="text" id="title" name="title" class="flex-grow p-3 bg-slate-700 border border-slate-600 text-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition" placeholder="Task Title" required>
+                    <input type="text" id="description" name="description" class="flex-grow p-3 bg-slate-700 border border-slate-600 text-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition" placeholder="Task Description">
+                    <input type="datetime-local" id="due_date" name="due_date" class="p-3 bg-slate-700 border border-slate-600 text-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition" style="color-scheme: dark;">
+                    <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-lg shadow-md hover:shadow-lg transition-transform transform hover:scale-105">Add Task</button>
+                </div>
+            </form>
+
+            <!-- Task List -->
+            <div id="task-list" class="space-y-4">
+                <!-- Tasks will be dynamically inserted here -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const taskForm = document.getElementById('task-form');
+            const taskList = document.getElementById('task-list');
+            const heatmapContainer = document.getElementById('heatmap-container');
+            const tooltip = document.getElementById('tooltip');
+            const dailyTasksModal = document.getElementById('daily-tasks-modal');
+            const modalTitle = document.getElementById('modal-title');
+            const modalTaskList = document.getElementById('modal-task-list');
+            const modalCloseBtn = document.getElementById('modal-close-btn');
+
+            function getCookie(name) {
+                let cookieValue = null;
+                if (document.cookie && document.cookie !== '') {
+                    const cookies = document.cookie.split(';');
+                    for (let i = 0; i < cookies.length; i++) {
+                        const cookie = cookies[i].trim();
+                        if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                            cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                            break;
+                        }
+                    }
+                }
+                return cookieValue;
+            }
+            const csrftoken = getCookie('csrftoken');
+
+            function renderHeatmap() {
+                fetch(`/api/tasks/stats/?t=${new Date().getTime()}`)
+                    .then(response => response.json())
+                    .then(stats => {
+                        const statsMap = new Map(stats.map(s => [s.date, { all_completed: s.all_completed, total_tasks: s.total_tasks }]));
+                        heatmapContainer.innerHTML = '';
+
+                        const today = new Date();
+                        const todayString = today.toISOString().split('T')[0];
+
+                        const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+                        const dayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+                        for (let m = 0; m < 12; m++) {
+                            const monthContainer = document.createElement('div');
+                            monthContainer.className = 'flex flex-col items-center';
+                            
+                            const month = new Date(today.getFullYear(), today.getMonth() - (11 - m), 1);
+                            const monthName = monthNames[month.getMonth()];
+                            const year = month.getFullYear();
+
+                            monthContainer.innerHTML = `<div class="text-sm font-semibold mb-2 text-slate-400">${monthName} ${year}</div>`;
+                            
+                            const dayLabelGrid = document.createElement('div');
+                            dayLabelGrid.className = 'grid grid-cols-7 gap-1';
+                            dayLabels.forEach(label => {
+                                dayLabelGrid.innerHTML += `<div class="w-5 h-5 flex items-center justify-center text-xs text-slate-500">${label[0]}</div>`;
+                            });
+                            monthContainer.appendChild(dayLabelGrid);
+
+                            const monthGrid = document.createElement('div');
+                            monthGrid.className = 'grid grid-cols-7 gap-1';
+
+                            const firstDay = month.getDay();
+                            const daysInMonth = new Date(year, month.getMonth() + 1, 0).getDate();
+
+                            for (let i = 0; i < firstDay; i++) {
+                                monthGrid.innerHTML += '<div class="w-5 h-5"></div>';
+                            }
+
+                            for (let day = 1; day <= daysInMonth; day++) {
+                                const currentDate = new Date(year, month.getMonth(), day);
+                                const dateString = currentDate.toISOString().split('T')[0];
+
+                                if (dateString > todayString) {
+                                    const emptyCell = document.createElement('div');
+                                    emptyCell.className = 'w-5 h-5';
+                                    monthGrid.appendChild(emptyCell);
+                                    continue;
+                                }
+
+                                const cell = document.createElement('div');
+                                cell.className = 'w-5 h-5 rounded-md cursor-pointer transition-transform hover:scale-110';
+                                
+                                const stat = statsMap.get(dateString);
+                                const taskCount = stat ? stat.total_tasks : 0;
+
+                                if (stat && stat.all_completed) {
+                                    cell.classList.add('bg-emerald-500');
+                                } else {
+                                    cell.classList.add('bg-slate-700');
+                                }
+
+                                cell.addEventListener('mouseover', (e) => {
+                                    tooltip.classList.remove('hidden');
+                                    tooltip.style.left = `${e.pageX + 10}px`;
+                                    tooltip.style.top = `${e.pageY + 10}px`;
+                                    tooltip.textContent = `${taskCount} tasks on ${dateString}`;
+                                });
+
+                                cell.addEventListener('mouseout', () => {
+                                    tooltip.classList.add('hidden');
+                                });
+
+                                cell.addEventListener('click', () => {
+                                    showDailyTasks(dateString);
+                                });
+
+                                monthGrid.appendChild(cell);
+                            }
+                            monthContainer.appendChild(monthGrid);
+                            heatmapContainer.appendChild(monthContainer);
+                        }
+                    });
+            }
+
+            function showDailyTasks(dateString) {
+                modalTitle.textContent = `Tasks for ${dateString}`;
+                modalTaskList.innerHTML = '<div>Loading...</div>';
+                dailyTasksModal.classList.remove('hidden');
+
+                fetch(`/api/tasks/?due_date=${dateString}`)
+                    .then(response => response.json())
+                    .then(tasks => {
+                        // DEBUG: Temporarily show all tasks
+                        const completedTasks = tasks;
+
+                        modalTaskList.innerHTML = '';
+                        if (completedTasks.length === 0) {
+                            modalTaskList.innerHTML = '<div class="text-slate-400">No tasks found for this day.</div>';
+                            return;
+                        }
+                        completedTasks.forEach(task => {
+                            const taskElement = document.createElement('div');
+                            taskElement.className = `p-3 rounded-lg ${task.completed ? 'bg-emerald-800/50 border-emerald-700' : 'bg-slate-700 border-slate-600'}`;
+                            taskElement.innerHTML = `
+                                <h3 class="font-semibold ${task.completed ? 'text-emerald-300 line-through' : 'text-slate-200'}">${task.title}</h3>
+                                <p class="text-sm text-slate-400">${task.description || ''}</p>
+                            `;
+                            modalTaskList.appendChild(taskElement);
+                        });
+                    });
+            }
+
+            function closeDailyTasksModal() {
+                dailyTasksModal.classList.add('hidden');
+            }
+
+            modalCloseBtn.addEventListener('click', closeDailyTasksModal);
+            dailyTasksModal.addEventListener('click', (e) => {
+                if (e.target === dailyTasksModal) {
+                    closeDailyTasksModal();
+                }
+            });
+
+            function fetchTasks() {
+                fetch('/api/tasks/')
+                    .then(response => response.json())
+                    .then(tasks => {
+                        taskList.innerHTML = '';
+                        tasks.forEach(task => {
+                            const taskElement = document.createElement('div');
+                            taskElement.className = `p-4 rounded-lg flex justify-between items-center border border-slate-700 hover:bg-slate-700/50 transition-colors`;
+                            taskElement.innerHTML = `
+                                <div class="flex-grow">
+                                    <h3 class="font-bold text-slate-200 ${task.completed ? 'line-through text-slate-500' : ''}">${task.title}</h3>
+                                    <p class="text-slate-400">${task.description || ''}</p>
+                                    <p class="text-sm text-slate-500">Due: ${new Date(task.due_date).toLocaleString()}</p>
+                                </div>
+                                <div class="flex gap-2 ml-4">
+                                    ${!task.completed ? `<button class="complete-btn bg-emerald-500 hover:bg-emerald-600 text-white font-semibold py-2 px-4 rounded-lg shadow-md hover:shadow-lg transition-transform transform hover:scale-105" data-id="${task.id}">Complete</button>` : ''}
+                                    <button class="delete-btn bg-rose-500 hover:bg-rose-600 text-white font-semibold py-2 px-4 rounded-lg shadow-md hover:shadow-lg transition-transform transform hover:scale-105" data-id="${task.id}">Delete</button>
+                                </div>
+                            `;
+                            taskList.appendChild(taskElement);
+                        });
+                        renderHeatmap();
+                    });
+            }
+
+            taskForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                const title = document.getElementById('title').value;
+                const description = document.getElementById('description').value;
+                const due_date = document.getElementById('due_date').value;
+
+                fetch('/api/tasks/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrftoken
+                    },
+                    body: JSON.stringify({ title, description, due_date })
+                })
+                .then(response => response.json())
+                .then(() => {
+                    fetchTasks();
+                    taskForm.reset();
+                });
+            });
+
+            taskList.addEventListener('click', function(e) {
+                const id = e.target.dataset.id;
+                if (e.target.classList.contains('delete-btn')) {
+                    fetch(`/api/tasks/${id}/`, {
+                        method: 'DELETE',
+                        headers: {
+                            'X-CSRFToken': csrftoken
+                        }
+                    }).then(() => fetchTasks());
+                } else if (e.target.classList.contains('complete-btn')) {
+                    fetch(`/api/tasks/${id}/`, {
+                        method: 'PATCH',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': csrftoken
+                        },
+                        body: JSON.stringify({ completed: true })
+                    }).then(() => fetchTasks());
+                }
+            });
+
+            fetchTasks();
+        });
+    </script>
+</body>
+</html>
